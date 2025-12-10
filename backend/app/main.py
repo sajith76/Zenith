@@ -19,6 +19,7 @@ from app.routers import (
     guides_router, clubs_router, scholarships_router, students_router
 )
 from app.routers.chat import chat_router, pdf_router
+from app.routers.documents import documents_router
 
 # Configure logging
 logging.basicConfig(
@@ -174,6 +175,7 @@ app.include_router(scholarships_router, prefix=settings.API_V1_PREFIX)
 app.include_router(students_router, prefix=settings.API_V1_PREFIX)
 app.include_router(chat_router, prefix=settings.API_V1_PREFIX)
 app.include_router(pdf_router, prefix=settings.API_V1_PREFIX)
+app.include_router(documents_router, prefix=settings.API_V1_PREFIX)
 
 
 # Log all registered routes

@@ -82,18 +82,15 @@ const AdminPanel = () => {
           prev.map((f) => (f.id === fileObj.id ? { ...f, status: 'uploading' } : f))
         );
 
-        // Upload PDF
+        // Upload PDF - Now automatically indexes!
         const uploadResponse = await uploadPDF(fileObj.file, {
           namespace: fileObj.namespace,
           title: fileObj.name,
         });
 
-        toast.success(`✅ ${fileObj.name} uploaded successfully!`);
-
-        // Index document
-        await indexDocument(uploadResponse.document_id, fileObj.namespace);
-        
-        toast.success(`✅ ${fileObj.name} indexed to ${fileObj.namespace}!`);
+        // Show detailed success message
+        const stats = `${uploadResponse.indexed_chunks}/${uploadResponse.total_chunks} chunks (${uploadResponse.success_rate})`;
+        toast.success(`✅ ${fileObj.name} uploaded & indexed to ${fileObj.namespace}! ${stats}`);
 
         // Update status to success
         setFiles((prev) =>
@@ -101,7 +98,8 @@ const AdminPanel = () => {
         );
       } catch (error) {
         console.error('Upload error:', error);
-        toast.error(`❌ Failed to upload ${fileObj.name}`);
+        const errorMsg = error.response?.data?.detail || 'Upload failed';
+        toast.error(`❌ ${fileObj.name}: ${errorMsg}`);
         
         // Update status to error
         setFiles((prev) =>

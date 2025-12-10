@@ -37,7 +37,7 @@ const Navigation = () => {
               <FiMessageSquare className="text-2xl" />
             </div>
             <div>
-              <h1 className="text-xl font-bold gradient-text">MLRIT Campus Assistant</h1>
+              <h1 className="text-xl font-bold gradient-text">Smart Campus Assistant</h1>
               <p className="text-xs text-gray-500 hidden sm:block">Smart Campus & Placement Guide</p>
             </div>
           </div>

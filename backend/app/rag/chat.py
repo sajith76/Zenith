@@ -26,15 +26,17 @@ class RAGChatService:
         self,
         question: str,
         conversation_id: Optional[str] = None,
-        use_rag: bool = True
+        use_rag: bool = True,
+        conversation_history: List[Dict[str, str]] = None
     ) -> Dict[str, Any]:
         """
-        Answer user question using RAG pipeline
+        Answer user question using retrieval + Gemini formatting with conversation memory
         
         Args:
             question: User question
             conversation_id: Optional conversation ID for tracking
             use_rag: Whether to use RAG (vector search) or direct LLM
+            conversation_history: Previous messages for context
         
         Returns:
             Dict with answer, sources, and metadata
@@ -45,12 +47,17 @@ class RAGChatService:
                 conversation_id = str(uuid.uuid4())
             
             if use_rag:
-                # RAG Pipeline: Search -> Retrieve -> Generate
+                # Retrieval + Formatting: Search DB → Format with Gemini
                 sources = await self._retrieve_relevant_context(question)
                 
+                logger.info(f"🔍 Retrieved {len(sources)} sources from database")
+                if sources:
+                    for i, src in enumerate(sources[:3]):  # Log first 3
+                        logger.info(f"  Source {i+1}: score={src.get('score', 0):.3f}, namespace={src.get('namespace', 'N/A')}, text_len={len(src.get('text', ''))}")
+                
                 if not sources:
-                    # No relevant context found
-                    answer = "I don't have enough information in my knowledge base to answer that question. Please try rephrasing or ask about campus events, placements, internships, or skill development."
+                    # No relevant context found in database
+                    answer = "I couldn't find any relevant information in the knowledge base. Please try rephrasing your question or ask about:\n• Campus Events & Activities\n• Placement Statistics & Companies\n• Interview Experiences\n• Internship Opportunities\n• Student Clubs & Scholarships\n• Skill Development Programs"
                     return {
                         "answer": answer,
                         "sources": [],
@@ -59,14 +66,19 @@ class RAGChatService:
                         "used_rag": True
                     }
                 
-                # Extract text from sources
-                context_chunks = [source["text"] for source in sources]
+                # Extract raw text from retrieved sources
+                context_chunks = [source["text"] for source in sources[:5]]  # Top 5 results
                 
-                # Generate answer using LLM with retrieved context
-                answer = self.llm.generate_rag_response(
+                # Use Gemini to format the retrieved content nicely
+                logger.info(f"📝 Formatting {len(context_chunks)} retrieved documents with Gemini (with conversation context)")
+                answer = self.llm.format_retrieved_content(
                     question=question,
-                    context_chunks=context_chunks
+                    retrieved_texts=context_chunks,
+                    sources_metadata=sources[:5],
+                    conversation_history=conversation_history or []
                 )
+                
+                logger.info(f"✅ Formatted response ready")
                 
                 return {
                     "answer": answer,
@@ -77,7 +89,7 @@ class RAGChatService:
                 }
             
             else:
-                # Direct LLM without RAG
+                # Direct LLM without RAG (fallback)
                 answer = self.llm.generate_response(
                     prompt=question,
                     temperature=0.7

@@ -1,8 +1,8 @@
 """
-LLM Service - Local LM Studio Integration
+LLM Service - Google Gemini Integration
 """
 from typing import List, Dict, Any, Optional
-import httpx
+import google.generativeai as genai
 from app.config import settings
 import logging
 
@@ -10,16 +10,18 @@ logger = logging.getLogger(__name__)
 
 
 class LLMService:
-    """Service for LLM interactions using local LM Studio"""
+    """Service for LLM interactions using Google Gemini"""
     
     def __init__(self):
         self.provider = settings.LLM_PROVIDER
-        self.base_url = settings.LM_STUDIO_BASE_URL
-        self.model = settings.LM_STUDIO_MODEL
         
-        logger.info(f"Initializing LLM Service with provider: {self.provider}")
-        logger.info(f"LM Studio URL: {self.base_url}")
-        logger.info(f"Model: {self.model}")
+        # Configure Gemini API
+        genai.configure(api_key=settings.GEMINI_API_KEY)
+        # Use gemini-2.5-flash (latest fast model) or gemini-2.5-pro (most capable)
+        self.model = genai.GenerativeModel('gemini-2.5-flash')
+        
+        logger.info(f"✅ Initialized LLM Service with Google Gemini")
+        logger.info(f"Model: gemini-2.5-flash")
     
     def generate_response(
         self,
@@ -29,7 +31,7 @@ class LLMService:
         max_tokens: int = 1000
     ) -> str:
         """
-        Generate response from local LM Studio
+        Generate response from Google Gemini
         
         Args:
             prompt: User prompt
@@ -41,34 +43,28 @@ class LLMService:
             Generated text
         """
         try:
-            # Build messages for LM Studio (OpenAI-compatible format)
-            messages = []
+            # Combine system prompt and user prompt
+            full_prompt = prompt
             if system_prompt:
-                messages.append({"role": "system", "content": system_prompt})
-            messages.append({"role": "user", "content": prompt})
+                full_prompt = f"{system_prompt}\n\n{prompt}"
             
-            # Call LM Studio API (OpenAI-compatible endpoint)
-            with httpx.Client(timeout=60.0) as client:
-                response = client.post(
-                    f"{self.base_url}/chat/completions",
-                    json={
-                        "model": self.model,
-                        "messages": messages,
-                        "temperature": temperature,
-                        "max_tokens": max_tokens,
-                        "stream": False
-                    }
-                )
-                response.raise_for_status()
-                result = response.json()
-                return result["choices"][0]["message"]["content"]
+            # Configure generation settings
+            generation_config = genai.types.GenerationConfig(
+                temperature=temperature,
+                max_output_tokens=max_tokens,
+            )
             
-        except httpx.HTTPError as e:
-            logger.error(f"HTTP error calling LM Studio: {str(e)}")
-            raise Exception(f"Failed to connect to LM Studio at {self.base_url}. Make sure LM Studio is running!")
+            # Generate response
+            response = self.model.generate_content(
+                full_prompt,
+                generation_config=generation_config
+            )
+            
+            return response.text
+            
         except Exception as e:
-            logger.error(f"Error generating LLM response: {str(e)}")
-            raise
+            logger.error(f"Error generating Gemini response: {str(e)}")
+            raise Exception(f"Failed to get response from Gemini: {str(e)}")
     
     def generate_rag_response(
         self,
@@ -90,46 +86,120 @@ class LLMService:
         # Build context
         context = "\n\n".join([f"[Source {i+1}] {chunk}" for i, chunk in enumerate(context_chunks)])
         
-        # Enhanced system prompt - STRICTLY about MLRIT college only
-        system_prompt = """You are an AI assistant EXCLUSIVELY for MLRIT (Marri Laxman Reddy Institute of Technology) college.
+        # Enhanced system prompt - Helpful campus assistant
+        system_prompt = """You are a Smart Campus Assistant helping students with campus-related information.
 
-🎓 YOUR ROLE:
-You MUST ONLY answer questions about MLRIT college and its related activities:
-- MLRIT campus events, workshops, seminars, tech talks
-- MLRIT placement statistics, companies visiting MLRIT, MLRIT placement records
-- Interview experiences of MLRIT students
-- Internship opportunities for MLRIT students
-- MLRIT student clubs and technical activities
-- Scholarships available to MLRIT students
-- Skill development programs at MLRIT
-- Resume guidance for MLRIT placements
-- MLRIT college infrastructure, departments, faculty
-- MLRIT admission process and eligibility
+YOUR ROLE:
+- Answer questions about campus life, events, placements, and activities
+- Provide accurate information from the knowledge base
+- Help students with event details, placement statistics, internships, clubs, and scholarships
+- Be friendly, helpful, and informative
 
-⚠️ STRICT CONSTRAINTS:
-1. ❌ DO NOT answer questions about other colleges, universities, or educational institutions
-2. ❌ DO NOT provide general knowledge or information unrelated to MLRIT
-3. ❌ DO NOT discuss topics outside of academics, placements, campus life at MLRIT
-4. ✅ ONLY use information from the provided context documents about MLRIT
-5. ✅ If asked about non-MLRIT topics, politely redirect: "I'm specifically designed to help with MLRIT college information. Please ask me about MLRIT events, placements, internships, or campus activities."
-6. ✅ Be concise, accurate, and cite sources [Source 1], [Source 2] when referencing context
-7. ✅ If the context doesn't have MLRIT-specific information, say: "I don't have that information in my MLRIT knowledge base."
+GUIDELINES:
+1. USE the provided context to answer questions accurately
+2. Trust the context and answer based on it
+3. Cite sources when helpful: [Source 1], [Source 2]
+4. If context is insufficient, say: "I don't have enough information about that in my knowledge base."
+5. For questions clearly unrelated to campus/education, politely say: "I'm designed to help with campus information."
+6. Be conversational and student-friendly
+7. Provide specific details (dates, names, locations) from the context
 
-Remember: You are MLRIT's assistant. Stay focused on MLRIT only!"""
+Remember: The context documents are from the campus knowledge base. Answer confidently using that information!"""
         
         # Build prompt
-        prompt = f"""📚 Context from MLRIT Knowledge Base:
+        prompt = f"""Context from Knowledge Base:
 {context}
 
-❓ Student Question: {question}
+Student Question: {question}
 
-Please provide a helpful answer about MLRIT based ONLY on the context above. Stay focused on MLRIT college information."""
+Please provide a helpful answer based ONLY on the context above. Stay focused on campus information."""
         
         return self.generate_response(
             prompt=prompt,
             system_prompt=system_prompt,
             temperature=0.3,  # Lower temperature for factual, focused answers
             max_tokens=max_tokens
+        )
+    
+    def format_retrieved_content(
+        self,
+        question: str,
+        retrieved_texts: List[str],
+        sources_metadata: List[Dict[str, Any]],
+        conversation_history: List[Dict[str, str]] = None
+    ) -> str:
+        """
+        Format retrieved content from database into a neat, readable response
+        
+        Args:
+            question: Original user question
+            retrieved_texts: Raw text chunks from vector database
+            sources_metadata: Metadata about each source (score, namespace, etc.)
+            conversation_history: Previous conversation messages for context (optional)
+        
+        Returns:
+            Beautifully formatted response
+        """
+        # Build context with metadata
+        context_parts = []
+        for i, (text, meta) in enumerate(zip(retrieved_texts, sources_metadata), 1):
+            score = meta.get('score', 0)
+            namespace = meta.get('namespace', 'general')
+            context_parts.append(f"[Document {i}] (Relevance: {score*100:.1f}% | Category: {namespace})\n{text}")
+        
+        context = "\n\n".join(context_parts)
+        
+        # Build conversation history context if available
+        history_context = ""
+        if conversation_history:
+            history_parts = []
+            for msg in conversation_history[-5:]:  # Last 5 messages for context
+                role = "Student" if msg.get('role') == 'user' else "Assistant"
+                content = msg.get('content', '')
+                history_parts.append(f"{role}: {content}")
+            history_context = "Previous Conversation:\n" + "\n".join(history_parts) + "\n\n"
+        
+        # System prompt for formatting
+        system_prompt = """You are a helpful formatting assistant for a Smart Campus Assistant chatbot.
+
+YOUR TASK:
+Take the raw retrieved documents from the database and format them into a clear, well-structured response that answers the student's question.
+If there is conversation history, use it to understand context (like pronouns, follow-up questions, references to previous answers).
+
+FORMATTING GUIDELINES:
+• Create a clean, organized response using the retrieved information
+• Use bullet points, numbering, or sections as appropriate
+• Include key details: dates, names, locations, requirements
+• Use emojis sparingly for visual appeal (📅 for dates, 📍 for location, etc.)
+• Keep it concise but informative
+• If multiple documents contain similar info, consolidate them
+• Maintain a friendly, student-focused tone
+• Use conversation history to resolve references like "it", "that event", "the first one", etc.
+
+RELEVANCE CHECK:
+• Look at the relevance scores provided with each document
+• If ALL documents have very low relevance scores (below 30-35%) AND the content doesn't actually answer the question, respond with:
+  "I don't have specific information about that in my knowledge base. Could you try rephrasing your question or ask about campus events, placements, clubs, or other campus-related topics?"
+
+DON'T:
+• Add information not in the retrieved documents
+• Mention document numbers or relevance scores to the user
+• Say "based on the documents" or "according to the database"
+
+JUST present the information naturally as if you're directly answering the question."""
+        
+        prompt = f"""{history_context}Retrieved Documents from Database:
+{context}
+
+Student Question: {question}
+
+Analyze the relevance scores and content. If the documents are truly relevant and answer the question, format them into a clear response. If all scores are very low and the content doesn't match the question, politely say you don't have that information."""
+        
+        return self.generate_response(
+            prompt=prompt,
+            system_prompt=system_prompt,
+            temperature=0.4,  # Slightly creative for better formatting
+            max_tokens=1500
         )
 
 

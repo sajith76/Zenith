@@ -34,7 +34,8 @@ async def chat(request: ChatRequest):
         result = await rag_chat_service.answer_question(
             question=request.question,
             conversation_id=request.conversation_id,
-            use_rag=request.use_rag
+            use_rag=request.use_rag,
+            conversation_history=[msg.dict() for msg in request.conversation_history]
         )
         return result
     except Exception as e:

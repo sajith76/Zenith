@@ -6,11 +6,12 @@ import api from './api';
  */
 
 // Send chat message
-export const sendChatMessage = async (question, useRag = true) => {
+export const sendChatMessage = async (question, useRag = true, conversationHistory = []) => {
   try {
     const response = await api.post('/api/v1/chat/', {
       question,
       use_rag: useRag,
+      conversation_history: conversationHistory,
     });
     return response.data;
   } catch (error) {

@@ -125,9 +125,9 @@ dmypy.json
 *.swp
 *~
 
-# PDF uploads (if large)
-# uploads/
-# pdfs/
+# PDF uploads - exclude uploaded files but keep directory
+backend/uploads/*.pdf
+!backend/uploads/.gitkeep
 
 # Build outputs
 *.pyc

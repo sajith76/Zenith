@@ -1,10 +1,10 @@
 """
 RAG (Retrieval-Augmented Generation) Pipeline
-Handles embeddings, vector storage, and retrieval using local LM Studio
+Handles embeddings using sentence-transformers (no LM Studio needed)
 """
 from typing import List, Dict, Any, Optional
 import uuid
-import httpx
+from sentence_transformers import SentenceTransformer
 from app.config import settings
 from app.database import pinecone_db, Namespaces
 import logging
@@ -13,52 +13,30 @@ logger = logging.getLogger(__name__)
 
 
 class EmbeddingService:
-    """Service for generating embeddings using local LM Studio"""
+    """Service for generating embeddings using sentence-transformers"""
     
     def __init__(self):
-        self.base_url = settings.EMBEDDING_BASE_URL
-        self.model = settings.EMBEDDING_MODEL
-        logger.info(f"Initializing Embedding Service with LM Studio: {self.base_url}")
+        # Use all-mpnet-base-v2 for 768-dimensional embeddings (matches Pinecone index)
+        model_name = "sentence-transformers/all-mpnet-base-v2"
+        logger.info(f"🔄 Loading embedding model: {model_name} (768D)")
+        self.model = SentenceTransformer(model_name)
+        logger.info(f"✅ Embedding model loaded successfully")
     
     def generate_embedding(self, text: str) -> List[float]:
-        """Generate embedding for text using LM Studio"""
+        """Generate 768-dimensional embedding for text"""
         try:
-            with httpx.Client(timeout=60.0) as client:
-                response = client.post(
-                    f"{self.base_url}/embeddings",
-                    json={
-                        "model": self.model,
-                        "input": text
-                    }
-                )
-                response.raise_for_status()
-                result = response.json()
-                return result["data"][0]["embedding"]
-        except httpx.HTTPError as e:
-            logger.error(f"HTTP error calling LM Studio embeddings: {str(e)}")
-            logger.error(f"Make sure LM Studio is running and an embedding model is loaded!")
-            raise Exception(f"Failed to generate embeddings from LM Studio at {self.base_url}")
+            embedding = self.model.encode(text, convert_to_numpy=True)
+            return embedding.tolist()
         except Exception as e:
             logger.error(f"Error generating embedding: {str(e)}")
             raise
     
     def generate_embeddings(self, texts: List[str]) -> List[List[float]]:
-        """Generate embeddings for multiple texts using LM Studio"""
+        """Generate embeddings for multiple texts (batched for efficiency)"""
         try:
-            with httpx.Client(timeout=60.0) as client:
-                response = client.post(
-                    f"{self.base_url}/embeddings",
-                    json={
-                        "model": self.model,
-                        "input": texts
-                    }
-                )
-                response.raise_for_status()
-                result = response.json()
-                return [item["embedding"] for item in result["data"]]
-        except httpx.HTTPError as e:
-            logger.error(f"HTTP error calling LM Studio embeddings: {str(e)}")
-            raise Exception(f"Failed to generate embeddings from LM Studio at {self.base_url}")
+            logger.info(f"Generating embeddings for {len(texts)} texts...")
+            embeddings = self.model.encode(texts, convert_to_numpy=True, show_progress_bar=True)
+            return embeddings.tolist()
         except Exception as e:
             logger.error(f"Error generating embeddings: {str(e)}")
             raise
@@ -210,12 +188,17 @@ class VectorStore:
             # Format results
             formatted_results = []
             for match in results.matches:
+                text_content = match.metadata.get("text", "")
                 formatted_results.append({
                     "id": match.id,
                     "score": match.score,
-                    "text": match.metadata.get("text", ""),
+                    "text": text_content,
                     "metadata": {k: v for k, v in match.metadata.items() if k != "text"}
                 })
+                
+                # Debug logging
+                if formatted_results and len(formatted_results) <= 2:  # Log first 2 matches
+                    logger.info(f"  Match {len(formatted_results)}: id={match.id}, score={match.score:.3f}, text_len={len(text_content)}, has_metadata={bool(match.metadata)}")
             
             logger.info(f"Found {len(formatted_results)} results in namespace {namespace}")
             return formatted_results

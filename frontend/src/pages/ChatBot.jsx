@@ -12,7 +12,7 @@ const ChatBot = () => {
     {
       id: 1,
       role: 'assistant',
-      content: "👋 Hello! I'm your MLRIT Smart Campus Assistant. I can help you with:\n\n✅ Campus Events & Activities\n✅ Placement Statistics & Companies\n✅ Interview Questions & Preparation\n✅ Internship Opportunities\n✅ Skill Development Roadmaps\n✅ Resume & Career Guidance\n✅ Student Clubs & Scholarships\n\nWhat would you like to know today?",
+      content: "Hello! I'm your Smart Campus Assistant. I can help you with:\n\n• Campus Events & Activities\n• Placement Statistics & Companies\n• Interview Questions & Preparation\n• Internship Opportunities\n• Skill Development Roadmaps\n• Resume & Career Guidance\n• Student Clubs & Scholarships\n\nWhat would you like to know today?",
       timestamp: new Date(),
     },
   ]);
@@ -46,7 +46,21 @@ const ChatBot = () => {
     setIsLoading(true);
 
     try {
-      const response = await sendChatMessage(input.trim());
+      // Build conversation history (exclude initial welcome message)
+      const conversationHistory = messages
+        .slice(1) // Skip the welcome message
+        .map(msg => ({
+          role: msg.role,
+          content: msg.content
+        }));
+      
+      // Add current user message
+      conversationHistory.push({
+        role: 'user',
+        content: input.trim()
+      });
+
+      const response = await sendChatMessage(input.trim(), true, conversationHistory);
       
       const assistantMessage = {
         id: Date.now() + 1,
@@ -205,26 +219,6 @@ const ChatBot = () => {
           <div ref={messagesEndRef} />
         </div>
       </div>
-
-      {/* Quick Actions */}
-      {messages.length === 1 && (
-        <div className="px-4 pb-4">
-          <div className="max-w-4xl mx-auto">
-            <p className="text-sm text-gray-600 mb-3 font-semibold">💡 Try asking:</p>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-2">
-              {quickActions.map((action, idx) => (
-                <button
-                  key={idx}
-                  onClick={() => handleQuickAction(action)}
-                  className="text-left px-4 py-3 bg-white hover:bg-gray-50 rounded-xl border border-gray-200 text-sm text-gray-700 transition-all duration-300 hover:shadow-md hover:scale-105"
-                >
-                  {action}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* Input Area */}
       <div className="border-t border-gray-200 bg-white px-4 py-4 shadow-lg">

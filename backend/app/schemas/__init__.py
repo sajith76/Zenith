@@ -409,10 +409,15 @@ class StudentReportResponse(StudentReportBase, BaseSchema):
 
 # ==================== CHAT & RAG ====================
 
+class ChatMessage(BaseModel):
+    role: str  # 'user' or 'assistant'
+    content: str
+
 class ChatRequest(BaseModel):
     question: str = Field(..., min_length=1)
     conversation_id: Optional[str] = None
     use_rag: bool = True
+    conversation_history: List[ChatMessage] = []
 
 
 class ChatResponse(BaseModel):

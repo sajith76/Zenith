@@ -1,348 +1,328 @@
-import { useState, useCallback } from 'react';
+import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { useDropzone } from 'react-dropzone';
 import {
   FiUploadCloud,
-  FiFile,
   FiTrash2,
-  FiCheck,
-  FiX,
   FiDatabase,
-  FiLayers,
+  FiImage,
+  FiFileText,
 } from 'react-icons/fi';
-import { AiOutlineFilePdf } from 'react-icons/ai';
 import toast from 'react-hot-toast';
-import { uploadPDF, indexDocument, getDocuments, deleteDocument } from '../services/chatService';
 
 const AdminPanel = () => {
-  const [files, setFiles] = useState([]);
-  const [uploading, setUploading] = useState(false);
-  const [uploadedDocs, setUploadedDocs] = useState([]);
-  const [selectedNamespace, setSelectedNamespace] = useState('events');
+  const [categoryName, setCategoryName] = useState('');
+  const [textContent, setTextContent] = useState('');
+  const [images, setImages] = useState([]);
+  const [contentUploading, setContentUploading] = useState(false);
 
-  // Available namespaces
-  const namespaces = [
-    { value: 'events', label: '📅 Events', color: 'bg-blue-500' },
-    { value: 'placements', label: '🎓 Placements', color: 'bg-green-500' },
-    { value: 'interviews', label: '💼 Interviews', color: 'bg-purple-500' },
-    { value: 'internships', label: '🚀 Internships', color: 'bg-yellow-500' },
-    { value: 'skills', label: '📚 Skills', color: 'bg-red-500' },
-    { value: 'resume_guides', label: '📝 Resume Guides', color: 'bg-indigo-500' },
-    { value: 'clubs', label: '🎭 Clubs', color: 'bg-pink-500' },
-    { value: 'scholarships', label: '💰 Scholarships', color: 'bg-teal-500' },
-  ];
-
-  // Dropzone configuration
-  const onDrop = useCallback((acceptedFiles) => {
-    const pdfFiles = acceptedFiles.filter((file) => file.type === 'application/pdf');
+  const handleImageSelect = (e) => {
+    const files = Array.from(e.target.files);
+    const imageFiles = files.filter(file => file.type.startsWith('image/'));
     
-    if (pdfFiles.length !== acceptedFiles.length) {
-      toast.error('Only PDF files are allowed!');
+    if (imageFiles.length !== files.length) {
+      toast.error('Only image files are allowed!');
     }
 
-    setFiles((prev) => [
-      ...prev,
-      ...pdfFiles.map((file) => ({
-        file,
-        id: Math.random().toString(36).substr(2, 9),
-        name: file.name,
-        size: file.size,
-        status: 'pending', // pending, uploading, success, error
-        namespace: selectedNamespace,
-      })),
-    ]);
-  }, [selectedNamespace]);
+    const newImages = imageFiles.map(file => ({
+      id: Math.random().toString(36).substr(2, 9),
+      file,
+      preview: URL.createObjectURL(file),
+      label: '',
+      description: ''
+    }));
 
-  const { getRootProps, getInputProps, isDragActive } = useDropzone({
-    onDrop,
-    accept: {
-      'application/pdf': ['.pdf'],
-    },
-    multiple: true,
-  });
-
-  // Remove file from list
-  const removeFile = (id) => {
-    setFiles((prev) => prev.filter((f) => f.id !== id));
+    setImages(prev => [...prev, ...newImages]);
   };
 
-  // Upload all files
-  const handleUploadAll = async () => {
-    if (files.length === 0) {
-      toast.error('No files to upload!');
+  const removeImage = (id) => {
+    setImages(prev => {
+      const img = prev.find(i => i.id === id);
+      if (img) URL.revokeObjectURL(img.preview);
+      return prev.filter(i => i.id !== id);
+    });
+  };
+
+  const updateImageLabel = (id, label) => {
+    setImages(prev => prev.map(img => 
+      img.id === id ? { ...img, label } : img
+    ));
+  };
+
+  const updateImageDescription = (id, description) => {
+    setImages(prev => prev.map(img => 
+      img.id === id ? { ...img, description } : img
+    ));
+  };
+
+  const handleContentUpload = async () => {
+    if (!categoryName.trim()) {
+      toast.error('Category name is required!');
       return;
     }
 
-    setUploading(true);
+    if (!textContent.trim()) {
+      toast.error('Text content is required!');
+      return;
+    }
 
-    for (const fileObj of files) {
-      try {
-        // Update status to uploading
-        setFiles((prev) =>
-          prev.map((f) => (f.id === fileObj.id ? { ...f, status: 'uploading' } : f))
-        );
-
-        // Upload PDF - Now automatically indexes!
-        const uploadResponse = await uploadPDF(fileObj.file, {
-          namespace: fileObj.namespace,
-          title: fileObj.name,
-        });
-
-        // Show detailed success message
-        const stats = `${uploadResponse.indexed_chunks}/${uploadResponse.total_chunks} chunks (${uploadResponse.success_rate})`;
-        toast.success(`✅ ${fileObj.name} uploaded & indexed to ${fileObj.namespace}! ${stats}`);
-
-        // Update status to success
-        setFiles((prev) =>
-          prev.map((f) => (f.id === fileObj.id ? { ...f, status: 'success' } : f))
-        );
-      } catch (error) {
-        console.error('Upload error:', error);
-        const errorMsg = error.response?.data?.detail || 'Upload failed';
-        toast.error(`❌ ${fileObj.name}: ${errorMsg}`);
-        
-        // Update status to error
-        setFiles((prev) =>
-          prev.map((f) => (f.id === fileObj.id ? { ...f, status: 'error' } : f))
-        );
+    if (images.length > 0) {
+      const unlabeledImages = images.filter(img => !img.label.trim());
+      if (unlabeledImages.length > 0) {
+        toast.error('All images must have labels!');
+        return;
       }
     }
 
-    setUploading(false);
-    
-    // Clear successful uploads
-    setTimeout(() => {
-      setFiles((prev) => prev.filter((f) => f.status !== 'success'));
-    }, 2000);
+    setContentUploading(true);
+
+    try {
+      const formData = new FormData();
+      formData.append('category', categoryName.trim().toLowerCase().replace(/\s+/g, '_'));
+      
+      if (textContent.trim()) {
+        formData.append('text_content', textContent);
+      }
+
+      images.forEach((img) => {
+        formData.append('images', img.file);
+        formData.append('image_labels', img.label);
+        formData.append('image_descriptions', img.description || '');
+      });
+
+      const response = await fetch('http://localhost:8000/api/v1/admin/upload-content', {
+        method: 'POST',
+        body: formData,
+      });
+
+      if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.detail || 'Upload failed');
+      }
+
+      const result = await response.json();
+      
+      toast.success(
+        `✅ Content uploaded successfully!\n${result.text_chunks} text chunks, ${result.images_saved} images`
+      );
+
+      setCategoryName('');
+      setTextContent('');
+      images.forEach(img => URL.revokeObjectURL(img.preview));
+      setImages([]);
+
+    } catch (error) {
+      console.error('Upload error:', error);
+      toast.error(`❌ Upload failed: ${error.message}`);
+    } finally {
+      setContentUploading(false);
+    }
   };
 
-  // Format file size
-  const formatFileSize = (bytes) => {
-    if (bytes === 0) return '0 Bytes';
-    const k = 1024;
-    const sizes = ['Bytes', 'KB', 'MB', 'GB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return Math.round(bytes / Math.pow(k, i) * 100) / 100 + ' ' + sizes[i];
-  };
+  const canUpload = categoryName.trim() && textContent.trim();
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 via-white to-gray-50 p-6">
       <div className="max-w-7xl mx-auto">
-        {/* Header */}
         <div className="mb-8">
           <div className="flex items-center gap-3 mb-3">
             <div className="bg-gradient-to-r from-primary-600 to-secondary-600 p-3 rounded-xl text-white">
               <FiDatabase className="text-3xl" />
             </div>
             <div>
-              <h1 className="text-4xl font-bold gradient-text">Admin Panel</h1>
-              <p className="text-gray-600">Upload and manage PDF documents for the chatbot knowledge base</p>
+              <h1 className="text-4xl font-bold gradient-text">MLRIT Content Upload</h1>
+              <p className="text-gray-600">Upload and manage content for the MLRIT chatbot knowledge base</p>
             </div>
           </div>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-          {/* Left Section - Upload */}
           <div className="lg:col-span-2 space-y-6">
-            {/* Namespace Selector */}
             <div className="card">
               <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
-                <FiLayers className="text-primary-600" />
-                Select Document Category
+                <FiFileText className="text-primary-600" />
+                Category Name <span className="text-red-500">*</span>
               </h2>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-                {namespaces.map((ns) => (
-                  <button
-                    key={ns.value}
-                    onClick={() => setSelectedNamespace(ns.value)}
-                    className={`px-4 py-3 rounded-lg font-semibold transition-all duration-300 ${
-                      selectedNamespace === ns.value
-                        ? `${ns.color} text-white shadow-lg scale-105`
-                        : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
-                    }`}
-                  >
-                    {ns.label}
-                  </button>
-                ))}
+              <input
+                type="text"
+                value={categoryName}
+                onChange={(e) => setCategoryName(e.target.value)}
+                placeholder="e.g., chairman, principal, events, sports_team, campus..."
+                className="w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary-500 focus:ring focus:ring-primary-200 text-lg"
+              />
+              <p className="mt-2 text-sm text-gray-500">
+                💡 Enter a category name. Use lowercase with underscores.
+              </p>
+            </div>
+
+            <div className="card">
+              <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
+                <FiFileText className="text-primary-600" />
+                Text Content <span className="text-red-500">*</span>
+              </h2>
+              <textarea
+                value={textContent}
+                onChange={(e) => setTextContent(e.target.value)}
+                placeholder="Paste your text content here...\n\nExample:\nDr. John Doe is the Chairman of MLRIT. He has 25 years of experience..."
+                className="w-full px-4 py-3 border-2 border-gray-300 rounded-lg focus:border-primary-500 focus:ring focus:ring-primary-200 resize-y text-base font-mono"
+                style={{ minHeight: '500px', maxHeight: '800px' }}
+              />
+              <div className="mt-2 flex justify-between items-center text-sm text-gray-500">
+                <span>{textContent.length} characters</span>
+                <span>{Math.ceil(textContent.length / 500)} chunks</span>
               </div>
             </div>
 
-            {/* Dropzone */}
             <div className="card">
               <h2 className="text-xl font-bold mb-4 flex items-center gap-2">
-                <FiUploadCloud className="text-primary-600" />
-                Upload PDF Documents
+                <FiImage className="text-primary-600" />
+                Upload Images <span className="text-gray-500 text-sm font-normal">(Optional)</span>
               </h2>
 
-              <div
-                {...getRootProps()}
-                className={`border-3 border-dashed rounded-xl p-12 text-center cursor-pointer transition-all duration-300 ${
-                  isDragActive
-                    ? 'border-primary-500 bg-primary-50'
-                    : 'border-gray-300 hover:border-primary-400 hover:bg-gray-50'
-                }`}
-              >
-                <input {...getInputProps()} />
-                <motion.div
-                  animate={{ y: isDragActive ? -10 : 0 }}
-                  className="flex flex-col items-center gap-4"
-                >
-                  <AiOutlineFilePdf className="text-6xl text-primary-500" />
-                  {isDragActive ? (
-                    <p className="text-lg font-semibold text-primary-600">Drop your PDF files here!</p>
-                  ) : (
-                    <>
-                      <p className="text-lg font-semibold text-gray-700">
-                        Drag & drop PDF files here
-                      </p>
-                      <p className="text-sm text-gray-500">or click to browse</p>
-                    </>
-                  )}
-                  <div className="px-6 py-2 bg-primary-600 text-white rounded-lg font-semibold">
-                    Choose Files
-                  </div>
-                </motion.div>
-              </div>
-            </div>
+              <label className="border-3 border-dashed border-gray-300 rounded-xl p-8 text-center cursor-pointer hover:border-primary-400 hover:bg-gray-50 transition-all duration-300 block">
+                <input
+                  type="file"
+                  accept="image/*"
+                  multiple
+                  onChange={handleImageSelect}
+                  className="hidden"
+                />
+                <FiUploadCloud className="text-5xl text-primary-500 mx-auto mb-3" />
+                <p className="text-lg font-semibold text-gray-700 mb-1">
+                  Click to select images
+                </p>
+                <p className="text-sm text-gray-500">
+                  PNG, JPG, JPEG supported
+                </p>
+              </label>
 
-            {/* File List */}
-            {files.length > 0 && (
-              <div className="card">
-                <div className="flex justify-between items-center mb-4">
-                  <h2 className="text-xl font-bold flex items-center gap-2">
-                    <FiFile className="text-primary-600" />
-                    Selected Files ({files.length})
-                  </h2>
-                  <button
-                    onClick={handleUploadAll}
-                    disabled={uploading}
-                    className={`px-6 py-2 rounded-lg font-semibold transition-all duration-300 ${
-                      uploading
-                        ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
-                        : 'bg-gradient-to-r from-green-600 to-green-700 text-white hover:shadow-lg hover:scale-105'
-                    }`}
-                  >
-                    {uploading ? 'Uploading...' : '📤 Upload All'}
-                  </button>
-                </div>
-
-                <div className="space-y-3">
-                  {files.map((fileObj) => (
+              {images.length > 0 && (
+                <div className="mt-6 space-y-4">
+                  <h3 className="font-semibold text-gray-700">Selected Images ({images.length})</h3>
+                  {images.map((img) => (
                     <motion.div
-                      key={fileObj.id}
-                      initial={{ opacity: 0, x: -20 }}
-                      animate={{ opacity: 1, x: 0 }}
-                      className="flex items-center gap-4 p-4 bg-gray-50 rounded-lg border border-gray-200"
+                      key={img.id}
+                      initial={{ opacity: 0, y: 20 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      className="border-2 border-gray-200 rounded-lg p-4 bg-gray-50"
                     >
-                      <AiOutlineFilePdf className="text-3xl text-red-500 flex-shrink-0" />
-                      
-                      <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-gray-800 truncate">{fileObj.name}</p>
-                        <div className="flex items-center gap-3 text-sm text-gray-500">
-                          <span>{formatFileSize(fileObj.size)}</span>
-                          <span>•</span>
-                          <span className="px-2 py-1 bg-primary-100 text-primary-700 rounded text-xs font-semibold">
-                            {fileObj.namespace}
-                          </span>
+                      <div className="flex gap-4">
+                        <div className="flex-shrink-0">
+                          <img
+                            src={img.preview}
+                            alt="Preview"
+                            className="w-24 h-24 object-cover rounded-lg border-2 border-gray-300"
+                          />
                         </div>
-                      </div>
 
-                      {/* Status */}
-                      <div className="flex items-center gap-2">
-                        {fileObj.status === 'pending' && (
-                          <button
-                            onClick={() => removeFile(fileObj.id)}
-                            className="p-2 text-red-500 hover:bg-red-50 rounded-lg transition-all"
-                          >
-                            <FiTrash2 className="text-xl" />
-                          </button>
-                        )}
-                        {fileObj.status === 'uploading' && (
-                          <div className="spinner w-6 h-6 border-2"></div>
-                        )}
-                        {fileObj.status === 'success' && (
-                          <div className="p-2 bg-green-100 text-green-600 rounded-full">
-                            <FiCheck className="text-xl" />
+                        <div className="flex-1 space-y-3">
+                          <div>
+                            <label className="block text-sm font-semibold text-gray-700 mb-1">
+                              Label <span className="text-red-500">*</span>
+                            </label>
+                            <input
+                              type="text"
+                              value={img.label}
+                              onChange={(e) => updateImageLabel(img.id, e.target.value)}
+                              placeholder="e.g., chairman, principal..."
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:border-primary-500 focus:ring focus:ring-primary-200"
+                            />
                           </div>
-                        )}
-                        {fileObj.status === 'error' && (
-                          <div className="p-2 bg-red-100 text-red-600 rounded-full">
-                            <FiX className="text-xl" />
+                          <div>
+                            <label className="block text-sm font-semibold text-gray-700 mb-1">
+                              Description (Optional)
+                            </label>
+                            <input
+                              type="text"
+                              value={img.description}
+                              onChange={(e) => updateImageDescription(img.id, e.target.value)}
+                              placeholder="Brief description..."
+                              className="w-full px-3 py-2 border border-gray-300 rounded-lg focus:border-primary-500 focus:ring focus:ring-primary-200"
+                            />
                           </div>
-                        )}
+                        </div>
+
+                        <button
+                          onClick={() => removeImage(img.id)}
+                          className="flex-shrink-0 p-2 text-red-500 hover:bg-red-50 rounded-lg transition-all h-fit"
+                        >
+                          <FiTrash2 className="text-xl" />
+                        </button>
                       </div>
                     </motion.div>
                   ))}
                 </div>
-              </div>
-            )}
+              )}
+            </div>
+
+            <button
+              onClick={handleContentUpload}
+              disabled={contentUploading || !canUpload}
+              className={`w-full py-4 rounded-xl font-bold text-lg transition-all duration-300 ${
+                contentUploading || !canUpload
+                  ? 'bg-gray-300 text-gray-500 cursor-not-allowed'
+                  : 'bg-gradient-to-r from-green-600 to-green-700 text-white hover:shadow-xl hover:scale-[1.02]'
+              }`}
+            >
+              {contentUploading ? (
+                <span className="flex items-center justify-center gap-2">
+                  <div className="spinner w-5 h-5 border-2 border-white"></div>
+                  Uploading...
+                </span>
+              ) : (
+                `📤 Upload Content to Database${categoryName ? ` ("${categoryName}")` : ''}`
+              )}
+            </button>
           </div>
 
-          {/* Right Section - Instructions */}
           <div className="space-y-6">
             <div className="card bg-gradient-to-br from-primary-50 to-secondary-50">
-              <h3 className="text-lg font-bold mb-4 text-primary-800">📖 Instructions</h3>
+              <h3 className="text-lg font-bold mb-4 text-primary-800">📋 How to Use</h3>
               <div className="space-y-3 text-sm text-gray-700">
                 <div className="flex gap-3">
-                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">
-                    1
-                  </span>
-                  <p>Select the appropriate category for your document</p>
+                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">1</span>
+                  <p><strong>Category:</strong> Enter name like "chairman", "events"</p>
                 </div>
                 <div className="flex gap-3">
-                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">
-                    2
-                  </span>
-                  <p>Upload only <strong>text-based PDF files</strong></p>
+                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">2</span>
+                  <p><strong>Text:</strong> Paste content in large text box</p>
                 </div>
                 <div className="flex gap-3">
-                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">
-                    3
-                  </span>
-                  <p>Multiple files can be uploaded at once</p>
+                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">3</span>
+                  <p><strong>Images:</strong> Upload and label (optional)</p>
                 </div>
                 <div className="flex gap-3">
-                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">
-                    4
-                  </span>
-                  <p>Documents are automatically indexed for RAG search</p>
+                  <span className="flex-shrink-0 w-6 h-6 bg-primary-600 text-white rounded-full flex items-center justify-center font-bold text-xs">4</span>
+                  <p><strong>Upload:</strong> Click button to save to database</p>
+                </div>
+              </div>
+            </div>
+
+            <div className="card bg-gradient-to-br from-green-50 to-teal-50">
+              <h3 className="text-lg font-bold mb-3 text-green-800">✨ Examples</h3>
+              <div className="space-y-2 text-sm">
+                <div className="bg-white/50 p-2 rounded">
+                  <p className="font-semibold">principal</p>
+                  <p className="text-xs text-gray-600">Principal details + photo</p>
+                </div>
+                <div className="bg-white/50 p-2 rounded">
+                  <p className="font-semibold">events</p>
+                  <p className="text-xs text-gray-600">Event info + images</p>
+                </div>
+                <div className="bg-white/50 p-2 rounded">
+                  <p className="font-semibold">sports_team</p>
+                  <p className="text-xs text-gray-600">Team info + photos</p>
                 </div>
               </div>
             </div>
 
             <div className="card bg-gradient-to-br from-yellow-50 to-orange-50">
-              <h3 className="text-lg font-bold mb-3 text-yellow-800">⚠️ Important Notes</h3>
+              <h3 className="text-lg font-bold mb-3 text-yellow-800">⚠️ Requirements</h3>
               <ul className="space-y-2 text-sm text-gray-700">
-                <li className="flex gap-2">
-                  <span>•</span>
-                  <span>Only text-based PDFs are supported</span>
-                </li>
-                <li className="flex gap-2">
-                  <span>•</span>
-                  <span>Scanned images won't work (OCR not supported)</span>
-                </li>
-                <li className="flex gap-2">
-                  <span>•</span>
-                  <span>Maximum file size: 10MB per file</span>
-                </li>
-                <li className="flex gap-2">
-                  <span>•</span>
-                  <span>Documents are chunked into 1000-character segments</span>
-                </li>
-              </ul>
-            </div>
-
-            <div className="card bg-gradient-to-br from-green-50 to-teal-50">
-              <h3 className="text-lg font-bold mb-3 text-green-800">✅ Supported Content</h3>
-              <ul className="space-y-2 text-sm text-gray-700">
-                <li>✓ Event announcements</li>
-                <li>✓ Placement reports</li>
-                <li>✓ Company information</li>
-                <li>✓ Interview guides</li>
-                <li>✓ Internship details</li>
-                <li>✓ Skill roadmaps</li>
-                <li>✓ Resume templates</li>
-                <li>✓ Scholarship forms</li>
+                <li>✓ <strong>Category name</strong> required</li>
+                <li>✓ <strong>Text content</strong> required</li>
+                <li>✓ <strong>Images</strong> optional</li>
+                <li>✓ All images need labels</li>
+                <li>✓ Use lowercase categories</li>
               </ul>
             </div>
           </div>

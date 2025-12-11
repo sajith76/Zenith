@@ -423,6 +423,8 @@ class ChatRequest(BaseModel):
 class ChatResponse(BaseModel):
     answer: str
     sources: List[Dict[str, Any]] = []
+    images: List[Dict[str, str]] = []  # List of image URLs with labels
+    category: Optional[str] = None  # Detected category
     conversation_id: str
     timestamp: datetime = Field(default_factory=datetime.utcnow)
 

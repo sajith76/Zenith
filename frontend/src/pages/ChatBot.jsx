@@ -67,6 +67,8 @@ const ChatBot = () => {
         role: 'assistant',
         content: response.answer,
         sources: response.sources,
+        images: response.images || [],
+        category: response.category,
         timestamp: new Date(),
       };
 
@@ -172,6 +174,27 @@ const ChatBot = () => {
                         <p className="whitespace-pre-wrap">{message.content}</p>
                       )}
                     </div>
+
+                    {/* Images */}
+                    {message.images && message.images.length > 0 && (
+                      <div className="mt-4 space-y-2">
+                        {message.images.map((image, idx) => (
+                          <div key={idx} className="border border-gray-200 rounded-lg overflow-hidden">
+                            <img
+                              src={image.url}
+                              alt={image.label}
+                              className="w-full max-w-md h-auto object-cover cursor-pointer hover:opacity-90 transition-opacity"
+                              onClick={() => window.open(image.url, '_blank')}
+                            />
+                            {image.description && (
+                              <div className="px-3 py-2 bg-gray-50 text-xs text-gray-600">
+                                {image.description}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
 
                     {/* Sources */}
                     {message.sources && message.sources.length > 0 && (
